@@ -135,8 +135,17 @@ Sprite sprite_cloud;
 Sprite sprite_ftl_test;
 Sprite sprite_missile;
 
+Framebuffer fbo_hdr;
 
 Texture2D*[..] textures = list_create(sizeof Texture2D*);
+
+struct Game_Settings {
+    float master_volume;
+}
+
+Game_Settings game_settings = {
+    master_volume = 0.2
+};
 
 
 Wav_File wav_hallo;
@@ -154,13 +163,13 @@ Wav_File wav_pew;
 //     Sprite*[ItemKind_Count] items;
 // }
 
-enum SpriteID {
-    iron;
-    gold;
-    gun;
-    small_projectile;
-    small_turret;
-}
+// enum SpriteID {
+//     iron;
+//     gold;
+//     gun;
+//     small_projectile;
+//     small_turret;
+// }
 
 void loadassets() {
 
@@ -201,6 +210,8 @@ void loadassets() {
         //         image.pixels[it] = {};
         //     }
         // }
+
+        linearize_color_space(image);
 
         sheet.texture = create_texture2D(image);
         set_filter(sheet.texture, TextureFilter.nearest);
@@ -348,7 +359,11 @@ void main() {
     }
 
 
-    set_clear_color(rgba(0x0a0a0aff));
+    TextureFormat[] color_attachments = { .rgb16f };
+    fbo_hdr = create_framebuffer(app.window_width, app.window_height, color_attachments, true);
+
+    set_clear_color(Black);
+    // rgba(0x0a0a0aff)
 
     init_chunks();
 
@@ -362,9 +377,18 @@ void main() {
 
     world_data = gen_world(0);
 
+    load_game();
+
     audio_init(*wav_hallo);
     while grax_loop() {
-        audio_loop(make_vec(camera_world.pos, camera_world.scale), 0.2);
+        audio_loop(make_vec(camera_world.pos, camera_world.scale), game_settings.master_volume);
+
+        if app.window_width != fbo_hdr.width
+        if app.window_height != fbo_hdr.height {
+            resize(*fbo_hdr, app.window_width, app.window_height);
+        }
+
+        bind(fbo_hdr);
 
         static bool draw_list = false;
         if key_pressed(GLFW_KEY_F2) draw_list = !draw_list;
@@ -391,14 +415,8 @@ void main() {
             unlock_all_ships();
         }
 
-        if key_pressed('Y') {
-            save_game();
-        } else if key_pressed('U') {
-            load_game();
-        }
-
         if key_pressed('R') {
-            shader_reload(*default2d_shader);
+            shader_reload(Shaders.default2d);
         }
 
         glDepthMask(true);
@@ -408,14 +426,18 @@ void main() {
         dispatch_layer(*world_ui_layer, camera_to_dispatch);
         dispatch_layer(*static_ui_layer, {scale=1} as Transform2D);
 
-        use(*default2d_shader);
+        use(Shaders.default2d);
         enable_alpha_blending();
         dispatch_sprites(*batch_static_ui, {scale=1} as Transform2D);
+
+        invoke_hdr2ldr(*fbo_hdr, 0);
 
 
         if key_pressed(GLFW_KEY_ESCAPE) break;
         this_frame = {};
     }
+
+    save_game();
 }
 
 ThisFrameData this_frame;
@@ -511,31 +533,37 @@ void draw_menu() {
     }
 
     switch (menu_tab) {
-    case .Ships: {
-        float32 h = 0.07*1.5;
-        draw_credits(app.top_left + {h, -h}, h);
+        case .Ships: {
+            float32 h = 0.07*1.5;
+            draw_credits(app.top_left + {h, -h}, h);
 
-        let st = ship_selection_menu();
-        if st {
-            if player_credits >= st.build_cost {
-                player_credits -= st.build_cost;
-                menu_open = false;
+            let st = ship_selection_menu();
+            if st {
+                if player_credits >= st.build_cost {
+                    player_credits -= st.build_cost;
+                    menu_open = false;
 
-                player = spawn_ship(camera_world.pos + random_vec2(chunk_size*0.5), st, team_id_player);
-                list_add(*player_fleet, *player);
+                    player = spawn_ship(camera_world.pos + random_vec2(chunk_size*0.5), st, team_id_player);
+                    list_add(*player_fleet, *player);
+                }
             }
-        }
-    } break;
-    case .Cargo: {
-        draw_tri_grid();
-    } break;
-    case .Tech: {
-        draw_ship_outfitter();
-    } break;
-    case .Map: {
-        draw_map();
-    } break;
-    case .Esc: break;
+        } break;
+        case .Cargo: {
+            draw_tri_grid();
+        } break;
+        case .Tech: {
+            draw_ship_outfitter();
+        } break;
+        case .Map: {
+            draw_map();
+        } break;
+        case .Esc: {
+            float text_height = 0.05;
+            vec2 pos = {};
+            pos = draw_text(pos, text_height, "Master Volume: ", LightGray);
+            pos = float_slider(pos, text_height, *game_settings.master_volume);
+            game_settings.master_volume = clamp(game_settings.master_volume, 0, 1);
+        } break;
     }
 }
 
@@ -631,8 +659,8 @@ void draw_tabs() {
     static Color color_menu_tab_back = White;
     static Color color_menu_tab_text = Black;
 
-    if key_pressed('A') menu_tab = (menu_tab-1) % Menu_Tabs.Count;
-    if key_pressed('D') menu_tab = (menu_tab+1) % Menu_Tabs.Count;
+    if key_pressed('A') menu_tab = (Menu_Tabs.Count + menu_tab-1) % Menu_Tabs.Count;
+    if key_pressed('D') menu_tab = (Menu_Tabs.Count + menu_tab+1) % Menu_Tabs.Count;
 
     UI_Rect rect_tabs = {};
     rect_tabs.size = {2, 0.1};
@@ -1011,7 +1039,7 @@ void draw_gui() {
 
         draw_sprite_ui(rect.center - {rect.size.x/4.0, 0}, s / make_vec(pxs), sp, color_fac, vec4_zero, color_out);
 
-        float32 glyph_height = 0.1
+        float32 glyph_height = 0.1;
         let str = make_string(concat(to_string(unlock_percent(st)), "%"));
         draw_text(rect.center + {rect.size.x/4.0 - text_width(str, glyph_height)/2.0, 0}, glyph_height, str, opacity(White, opa));
 
@@ -1049,13 +1077,7 @@ void draw_entity_properties_menu(Entity* en) {
     pos = draw_text(pos, text_height, concat("target_pos      : ", vec_to_str(en.target_pos), "\n"), White);
     pos = draw_text(pos, text_height, concat("tr              : ", "", "\n"), White);
     pos = draw_text(pos, text_height, concat("  .pos          : ", vec_to_str(en.tr.pos), "\n"), White);
-
-    // pos = draw_text(pos, text_height, concat("  .rot          : ", to_string(en.tr.rot), "\n"), White);
-    pos = draw_text(pos, text_height, "  .rot          : ", White);
-    field_float(*en.tr.rot, pos, text_height);
-    pos.y -= text_height;
-    pos.x = -1;
-
+    pos = draw_text(pos, text_height, concat("  .rot          : ", to_string(en.tr.rot), "\n"), White);
     pos = draw_text(pos, text_height, concat("  .scale        : ", to_string(en.tr.scale), "\n"), White);
     pos = draw_text(pos, text_height, concat("depth           : ", to_string(en.depth), "\n"), White);
     pos = draw_text(pos, text_height, concat("sprite          : ", "", "\n"), White);
@@ -1128,31 +1150,48 @@ void draw_entity_list() {
     draw_entity_properties_menu(selected_entity);
     if selected_entity  selected_entity.color_additive = vec4_one;// * 2;
 
-    { // test
-        static float32 v = 12;
-        field_float(*v, make_vec(0, 0), 0.05);
-    }
-
 }
 
-void field_float(float32* value, vec2 pos, float32 height) {
-    // anchor = .bottom_left;
+vec2 float_slider(vec2 pos, float height, float* value) {
+    float px = 2.0 / app.window_height;
 
+    string str = to_string(@value);
 
-    let text = to_string(@value);
-    vec2 size = make_vec(height/2 * text.length, height);
+    UI_Rect rect = {};
+    rect.size = text_size(str, height);
+    rect.center = pos + {str.length/2.0 * height/2.0 - height/4.0, 0};
+    // rect.center = rect.center - text_start_pos(rect, -1, 0, height, str) + {height/4.0, 0};
 
-    vec2 v = (Input.mouse_pos - pos);
-    if v.x < size.x and v.y < size.y and v.x > 0 and v.y > 0 {
-        draw_rect(pos + make_vec(size.x/2 - height/4, 0), size, opacity(White, 0.3));
+    static float* current_value;
 
-        @value += Input.mouse_scroll / (key_down(GLFW_KEY_LEFT_SHIFT) ? 10 : 1);
-        Input.mouse_scroll = 0;
+    MouseButton left = .Left;
+    bool holding = mouse_down(left);
+
+    float opa = 0.0;
+
+    if current_value == null {
+        if hover(rect, Input.mouse_pos) {
+            opa = 0.5;
+            if holding   current_value = value;
+        }
     }
 
-    draw_text(pos, height, text, White);
-    // anchor = .center;
+    if holding == false {
+        current_value = null;
+        enable_cursor();
+    }
+
+    if current_value == value {
+        opa = 0.3;
+        disable_cursor();
+        @value += Input.mouse_delta.x;
+    }
+
+
+    draw_rect(rect, opacity(White, opa));
+    return draw_text(pos, height, str, White);
 }
+
 
     // widget_push();
     // background(image)
@@ -1178,6 +1217,8 @@ struct Game_Save {
     Cargo player_cargo;
 
     uint32[Ship_Type_Count] blueprints;
+
+    Game_Settings settings;
 }
 
 
@@ -1196,6 +1237,8 @@ void save_game() {
         save.blueprints[it] = ship_types[it].blueprints_acquired;
     }
 
+    save.settings = game_settings;
+
     write_binary_file("save.bin", *save, sizeof Game_Save);
 }
 
@@ -1203,9 +1246,13 @@ void load_game() {
     let buffer = read_binary_file("save.bin");
     Game_Save* save = buffer.data;
 
+    if save == null return;
+
     player_credits = save.player_credits;
 
     camera_world.pos = save.player_pos;
+    target_cam_pos = camera_world.pos;
+
     if save.player_ship_type {
         player = spawn_ship(save.player_pos, save.player_ship_type - 1, team_id_player);
         @player.cargo = save.player_cargo;
@@ -1216,4 +1263,6 @@ void load_game() {
     for 0 .. ship_types.length {
         (*ship_types[it]).blueprints_acquired = save.blueprints[it];
     }
+
+    game_settings = save.settings;
 }

@@ -292,8 +292,6 @@ struct Gun_Stat {
 
     float32 muzzle_speed;
     float32 spread;
-
-    SpriteID spid;
 }
 
 Gun_Stat gun_default = {
@@ -1490,6 +1488,11 @@ void update_world() {
 }
 
 void draw_background(vec2 cam_pos) {
+
+    static float l = 0.05;
+    static float h = 0.7;
+    vec3[] colors = { {h,l,l}, {h,h,l}, {l,h,l}, {l,h,h}, {l,l,h}, {h,l,h} };
+
     const s = 15;
     const spacing = 200;
     vec2 center = round2multiple(cam_pos, spacing);
@@ -1503,19 +1506,13 @@ void draw_background(vec2 cam_pos) {
         tr.rot = app.total_run_time * random(seed++) * 0.05;
         tr.scale = 4.0;
 
-        float32 l = 0.5;
-        vec4[] array = { {1,l,l,1}, {1,1,l,1}, {l,1,l,1}, {l,1,1,1}, {l,l,1,1}, {1,l,1,1} };
-        // vec4 color = array[(random01(seed++)*array.length) as int32] * 1.5;
-        // vec4 color = array[(get_level(tr.pos) + sq(random01(seed++))*3) as int32 % array.length];
-        vec4 color = array[get_level(tr.pos + vec2_one*gnoise(tr.pos/100)*10000) % array.length];
 
-        // vec4 color = array[get_biome(tr.pos)];
-        // vec4 color = vec4_one;
+        vec3 color = colors[get_level(tr.pos + vec2_one*gnoise(tr.pos/100)*10000) % colors.length];
 
-        float32 a = s*spacing;
-        color.w = 1 - expf((length(tr.pos - cam_pos) - a) / (a/4));
+        float a = s*spacing;
+        float alpha = 1.0; // clamp(1 - expf((length(tr.pos - cam_pos) - a) / (a/4)), 0, 1);
 
-        draw_sprite(tr, depth, sprite_cloud, color, vec4_zero, vec4_zero);
+        draw_sprite(tr, depth, sprite_cloud, make_vec(color, alpha), vec4_zero, vec4_zero);
     }
 
     for x : -s .. s+1 for y : -s .. s+1 {
