@@ -155,16 +155,16 @@ struct SpaceshipType {
 
 const Ship_Type_Count = 10;
 SpaceshipType[] ship_types = {
-    { name = "humble",      sprite_index = 5,   hp = 20, cargo_capacity = 40,   build_cost = 0,   blueprints_required = 0, max_speed = 150, max_acc = 100},
-    { name = "small_cargo", sprite_index = 6,   hp = 40, cargo_capacity = 100,  build_cost = 500, blueprints_required = 2, max_speed = 110, max_acc = 50},
-    { name = "small_moth",  sprite_index = 7,   hp = 80, cargo_capacity = 65,   build_cost = 700, blueprints_required = 3, max_speed = 200, max_acc = 150},
-    { name = "new",         sprite_index = 8,   hp = 50, cargo_capacity = 50,   build_cost = 300, blueprints_required = 4, max_speed = 200, max_acc = 100},
-    { name = "large_agile", sprite_index = 9,   hp = 60, cargo_capacity = 35,   build_cost = 300, blueprints_required = 5, max_speed = 200, max_acc = 100},
-    { name = "idunno",      sprite_index = 11,  hp = 60, cargo_capacity = 70,   build_cost = 300, blueprints_required = 5, max_speed = 200, max_acc = 100},
-    { name = "moth",        sprite_index = 12,  hp = 60, cargo_capacity = 120,  build_cost = 300, blueprints_required = 5, max_speed = 200, max_acc = 100},
-    { name = "big",         sprite_index = 13,  hp = 60, cargo_capacity = 150,  build_cost = 300, blueprints_required = 5, max_speed = 200, max_acc = 100},
-    { name = "cool",        sprite_index = 14,  hp = 60, cargo_capacity = 55,   build_cost = 300, blueprints_required = 5, max_speed = 200, max_acc = 100},
-    { name = "ftl_test",    sprite_index = 0,   hp = 20, cargo_capacity = 40,   build_cost = 0,   blueprints_required = 0, max_speed = 200, max_acc = 100}
+    { name = "humble",      sprite_index = 5,   hp = 20,   cargo_capacity = 40,   build_cost = 0,   blueprints_required = 0, max_speed = 150, max_acc = 100},
+    { name = "small_cargo", sprite_index = 6,   hp = 40,   cargo_capacity = 100,  build_cost = 500, blueprints_required = 2, max_speed = 110, max_acc = 50},
+    { name = "small_moth",  sprite_index = 7,   hp = 80,   cargo_capacity = 80,   build_cost = 700, blueprints_required = 3, max_speed = 200, max_acc = 150},
+    { name = "new",         sprite_index = 8,   hp = 50,   cargo_capacity = 50,   build_cost = 300, blueprints_required = 4, max_speed = 200, max_acc = 100},
+    { name = "large_agile", sprite_index = 9,   hp = 60,   cargo_capacity = 35,   build_cost = 300, blueprints_required = 5, max_speed = 200, max_acc = 100},
+    { name = "idunno",      sprite_index = 11,  hp = 160,  cargo_capacity = 250,  build_cost = 300, blueprints_required = 5, max_speed = 170, max_acc = 90},
+    { name = "moth",        sprite_index = 12,  hp = 60,   cargo_capacity = 120,  build_cost = 300, blueprints_required = 5, max_speed = 200, max_acc = 100},
+    { name = "big",         sprite_index = 13,  hp = 60,   cargo_capacity = 150,  build_cost = 300, blueprints_required = 5, max_speed = 200, max_acc = 100},
+    { name = "cool",        sprite_index = 14,  hp = 60,   cargo_capacity = 55,   build_cost = 300, blueprints_required = 5, max_speed = 200, max_acc = 100},
+    { name = "ftl_test",    sprite_index = 0,   hp = 20,   cargo_capacity = 40,   build_cost = 0,   blueprints_required = 0, max_speed = 200, max_acc = 100}
 };
 
 
@@ -270,11 +270,25 @@ struct Entity {
 
     uint32 max_tractor_beams;
 
+    uint32 asteroid_value;
+
     Gun[..] guns;
 
     uint32 cargo_capacity;
     Cargo* cargo;
     Item item;
+}
+
+struct Ship_Stat {
+    uint32 cargo_capacity;
+
+    float max_hp;
+    float hp_deflect;
+
+    float max_speed;
+    float max_acc;
+
+    uint32 max_tractor_beams;
 }
 
 enum Gun_Type {
@@ -416,6 +430,9 @@ Entity* spawn_ship(vec2 pos, SpaceshipType* st, uint32 team_id) {
     en.max_shield_hp = 5;
     en.shield_hp = en.max_shield_hp;
     en.team_id = team_id;
+    if team_id == team_id_player {
+        list_add(*player_fleet, *en);
+    }
 
     en.max_tractor_beams = 3;
 
@@ -444,12 +461,6 @@ Entity* spawn_ship(vec2 pos, SpaceshipType* st, uint32 team_id) {
     return en;
 }
 
-Entity* spawn_player() {
-    let en = spawn_ship(vec2_zero, 0, team_id_player);
-    list_add(*player_fleet, *en);
-    return en;
-}
-
 Entity* spawn_enemy(vec2 pos) {
     static uint32 team_id = 3;
 
@@ -464,6 +475,7 @@ Entity* spawn_asteroid(vec2 pos, uint32 asteroid_index) {
     let en = spawn_entity(pos, sprite);
     en.entity_type = .asteroid;
     en.level = asteroid_index;
+    en.asteroid_value = asteroid_index+1;
 
     en.tr.rot = random(global_seed++) * Pi;
     en.team_id = team_id_asteroids;
@@ -749,13 +761,17 @@ void fire_gun(Entity* en, Gun* gun, vec2 target) {
     }
 }
 
-void drop_loot(Entity* en, uint32 min_drop, max_drop, ItemKind kind) {
+bool drop_loot(Entity* en, float prob, uint32 min_drop, max_drop, ItemKind kind) {
+    if random01() > prob  return false;
+
     let drop_count = random_range(global_seed++, min_drop, max_drop as float32) as uint32;
     for 0 .. drop_count {
         let a = spawn_item(en.tr.pos, kind, 1);
         a.vel = en.vel + random_unit_vec2() * 50;
         a.ang_vel = random(global_seed++) * Pi;
     }
+
+    return true;
 }
 
 void on_destroy(Entity* en) {
@@ -800,10 +816,13 @@ void on_destroy(Entity* en) {
                     let a = spawn_asteroid(en.tr.pos, en.level - 1);
                     a.vel = a.vel + en.vel + random_unit_vec2() * 50;
                     a.ang_vel = random(global_seed++) * Pi;
+                    a.asteroid_value = en.asteroid_value;
                 }
             } else {
-                drop_loot(en, 0, 7, ItemKind.IronOre);
-                drop_loot(en, 0, 3, ItemKind.GoldOre);
+                if en.asteroid_value >= 1 drop_loot(en, 0.9, 1, 7, ItemKind.IronOre);
+                if en.asteroid_value >= 1 drop_loot(en, 0.4, 1, 5, ItemKind.GoldOre);
+                if en.asteroid_value >= 2 drop_loot(en, 0.3, 1, 5, ItemKind.TitaniumOre);
+                if en.asteroid_value >= 3 drop_loot(en, 0.4, 1, 5, ItemKind.CobaltOre);
 
                 // spawn_explosion((en.collider_radius * 5) as uint32, en.tr.pos, en.vel, 112);
             }
@@ -844,10 +863,62 @@ Entity* attempt_pickup_item(Entity* item) {
     return null;
 }
 
+void tracktor_beam(Entity* en) {
+    if cargo_amount(en) == en.cargo_capacity  return;
+
+    let ens = all_entities_in_radius(en, en.collider_radius * 5);
+
+    float time = app.total_run_time as float;
+
+    uint32 num_beams = 0;
+    for 0 .. ens.length {
+        let item = ens[it];
+        if item.entity_type != EntityType.item continue;
+        if item.cooldown > 0 continue;
+
+        vec2 diff = en.tr.pos - item.tr.pos;
+        vec2 v = noz(diff) * 100;
+        accelerate(item, v);
+
+        float sep = 4.0;
+        float total_dist = length(diff);
+        uint32 count = 1 + (total_dist/sep) as uint32;
+        float beam_length = count * sep;
+        float half_beam_length = beam_length/2.0;
+
+        vec2 avg_pos   = (en.tr.pos + item.tr.pos) / 2.0;
+        vec2 start_pos = move(avg_pos, en.tr.pos,   half_beam_length);
+        vec2 end_pos   = move(avg_pos, item.tr.pos, half_beam_length);
+
+        for 1 .. count+1 {
+            float dist = half_beam_length - it*sep;
+
+            float und = it*sep / beam_length;
+            float d = clamp01(und);
+
+            float t = (sinf(Tau*(1.5*time - 0.01*dist)) + 1) * 0.5;
+
+            Transform2D tr = {};
+            tr.scale = lerp(d, 0.06, lerp(t, 0.1, 0.15));
+            // tr.scale = 0.1; // lerp(t, 0.1, 0.15);
+            tr.pos = lerp(d, start_pos, end_pos);
+            float depth = lerp(d, en.depth, item.depth);
+
+            float alpha = t;
+
+            draw_sprite(tr, depth, sprite_shockwave, make_vec(1,1,1, alpha), vec4_zero, vec4_zero);
+        }
+
+        num_beams++;
+        if num_beams < en.max_tractor_beams;
+        else break;
+    }
+}
+
 void update_entity(Entity* en) {
     let dt = deltatime();
     en.tr.pos = en.tr.pos + en.vel * dt;
-    en.tr.rot += en.ang_vel * dt;
+    en.tr.rot = fmodf(en.tr.rot + en.ang_vel * dt, Tau);
 
     // en.vel = en.vel * linear_drag;
     float32 fluid_density = 10;
@@ -920,7 +991,7 @@ void update_entity(Entity* en) {
                 float32 rot       = random(global_seed++) * Pi;
                 float32 ang_vel   = 1;
                 float32 life_time = 6;
-                vec4    color     = make_vec(0.1,0.1,0.1, 1);
+                vec4    color     = make_vec(0.1,0.1,0.1, 0.1);
                 uint32  flags     = 0;
 
                 let p = make_particle(p_pos, p_vel, size, rot, ang_vel, life_time, color, flags);
@@ -932,34 +1003,7 @@ void update_entity(Entity* en) {
                 update_ai(en);
             }
 
-            // tracktor beam
-            if cargo_amount(en) != en.cargo_capacity {
-                let ens = all_entities_in_radius(en, en.collider_radius * 5);
-
-                uint32 num_beams = 0;
-                for 0 .. ens.length {
-                    let item = ens[it];
-                    if item.entity_type != EntityType.item continue;
-                    if item.cooldown > 0 continue;
-
-                    vec2 v = noz(en.tr.pos - item.tr.pos) * 100;
-                    accelerate(item, v);
-
-                    uint32 count = 10;
-                    for 1 .. count+1 {
-                        float32 d = it / count as float32;
-                        Transform2D tr = {};
-                        float32 t = (sinf(10.0 * app.total_run_time as float32 + d*Tau) + 1) * 0.5;
-                        tr.scale = lerp(d, 0.06, lerp(t, 0.1, 0.15));
-                        tr.pos = lerp(d, en.tr.pos, item.tr.pos);
-                        draw_sprite(tr, en.depth, sprite_shockwave, make_vec(1,1,1,t), vec4_zero, vec4_zero);
-                    }
-
-                    num_beams++;
-                    if num_beams < en.max_tractor_beams;
-                    else break;
-                }
-            }
+            tracktor_beam(en);
         } break;
 
         case .item: {
@@ -1065,15 +1109,6 @@ void update_entity(Entity* en) {
                 spawn_particle(p);
 
                 audio_play(*wav_hallo, make_vec(en.tr.pos, -en.depth));
-
-                // let tmp = p.size_end;
-                // p.size_end = p.size_start;
-                // p.size_start = tmp;
-
-                // let tmp_c = p.color_end;
-                // p.color_end = p.color_start;
-                // p.color_start = tmp_c;
-                // spawn_particle(p);
             }
         } break;
 
@@ -1120,9 +1155,8 @@ void update_entity(Entity* en) {
         default: break;
     }
 
-    if en.entity_type == EntityType.shockwave
-    or en.entity_type == EntityType.blueprint;
-    else {
+    if en.entity_type == .ship
+    or en.entity_type == .asteroid {
         for 0 .. list_length(bullets) {
             let bullet = *bullets[it];
             if bullet.team_id == en.team_id continue;
@@ -1172,10 +1206,14 @@ void draw_entity(Entity* en, Transform2D tr, vec4 color_fac, color_add, color_ou
         Sprite sprite = sprite_gun;
         ivec2 sprite_size = get_sprite_pixel_size(sprite);
 
-        let gun_tr = local2world(tr, gun.local_tr);
+        Transform2D local = gun.local_tr;
+        let gun_tr = local2world(tr, local);
 
-        let pivot = make_vec(0, -sprite_size.y/2.0);
-        let ins = make_ins_data(sprite, gun_tr, en.depth - 0.00001, pivot, make_vec(-sign(gun.local_tr.pos.x),1));
+        float drawback_scale = clamp01(gun.projectile_cooldown / gun.stat.projectile_cooldown);
+        float drawback = sprite_size.y * 0.3 * drawback_scale;
+        vec2 pivot = {0, -sprite_size.y/2.0 + drawback};
+        vec2 scale = {-sign(local.pos.x), 1};
+        let ins = make_ins_data(sprite, gun_tr, en.depth - 0.00001, pivot, scale);
 
         draw_texture(batch, draw2d_renderer.quad_db, sprite.tex.gl_handle, ins);
     }
@@ -1376,6 +1414,10 @@ void update_world() {
             }
         }
 
+        if key_down(Key.left_control) {
+            player.vel = player.vel + forward_vec(player.tr) * player.max_acc * 10.0 * dt;
+        }
+
         if mouse_pressed(Right_Mouse) {
             spawn_missile(player);
 
@@ -1385,8 +1427,6 @@ void update_world() {
         if key_pressed('Q') drop_cargo(player, 2);
 
     } else {
-        // player = spawn_player();
-
         void line(char* text, float32 line_num) {
             string str = make_string(text);
             const text_size = 0.03;
@@ -1541,6 +1581,7 @@ const sector_count_sqrt = 41;
 const sector_count = sector_count_sqrt * sector_count_sqrt;
 
 struct World {
+    int32 seed;
     ivec2 spawn_sector_coord;
     Sector[sector_count] sectors;
 }
@@ -1755,6 +1796,7 @@ void spawn_chunk(Chunk* chunk, ivec2 coord) {
 
 World gen_world(int32 seed) {
     World w = {};
+    w.seed = seed;
     w.spawn_sector_coord = make_ivec(random_vec2(seed++, 10));
     target_cam_pos = make_vec(w.spawn_sector_coord) * sector_size;
 

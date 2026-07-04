@@ -1,7 +1,10 @@
 
-const ItemKind_Count = 2;
+const ItemKind_Count = 4;
 enum ItemKind {
-    IronOre; GoldOre;
+    IronOre;
+    GoldOre;
+    TitaniumOre;
+    CobaltOre;
 }
 
 struct Item {
@@ -15,7 +18,7 @@ struct Cargo {
 }
 
 uint32[ItemKind_Count] item_price = {
-    1, 5
+    1, 5, 10, 25
 };
 
 uint32 cargo_amount(Entity* en) return en.cargo ? en.cargo.amount : 0;

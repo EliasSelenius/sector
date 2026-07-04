@@ -27,8 +27,8 @@ include "src/agent.pog";
     - electric particle effect on damaged ships
     - overlay fire cracks on sprites for damaged ships
 
-
     - higher value ore drop in higher level sectors
+      or higher ore rarity from asteroids that were broken down
 
     - ships drop data
 
@@ -42,6 +42,7 @@ include "src/agent.pog";
         tracktor beam
         projectile deflection chance
         ramming upgrade: smaller asteroids break when you hit
+        armor bounce: projectiles below a certain damage bounce of your armor
 
     tracktor beam upgrades:
         - radius
@@ -85,46 +86,27 @@ idea:
 
 */
 
-struct ImageResource {
-    Color* pixels;
-    uint32 width, height;
-
-    uint64 bindless_handle;
-    uint32 gl_tex_handle;
-}
-
-ImageResource[] images;
-Sprite[] sprites;
-
-vec2 get_mouse_world_coord(Transform2D cam_tr) {
-    float32 x = mouse_x as float32 / app.window_width * 2 - 1;
-    float32 y = -(mouse_y as float32 / app.window_height * 2 - 1);
-
-    x *= app.width_over_height;
-
-    return local2world(cam_tr, x, y);
-}
-
 
 const debris_count = 6;
 DrawBuffers[debris_count] db_debris;
+DrawBuffers db_circle;
 
+Sprite[] spritesheet;
+Sprite[] spritesheet_items;
 
-Spritesheet spritesheet;
-Spritesheet spritesheet_items;
 
 const sprites_asteroids_count = 4;
 Sprite[sprites_asteroids_count] sprites_asteroids;
 
-Sprite[2] sprites_items;
+Sprite[ItemKind_Count] sprites_items;
 
 Sprite sprite_turret;
 Sprite sprite_gun;
 Sprite sprite_small_turret;
 Sprite sprite_spacestation;
 
-Texture2D projectile;
-Texture2D particle;
+// Texture2D projectile;
+// Texture2D particle;
 
 Sprite sprite_projectile2;
 Sprite sprite_projectile;
@@ -153,23 +135,16 @@ Wav_File wav_debris_break;
 Wav_File wav_pew;
 
 // struct Assets {
-//     Spritesheet spritesheet;
-//     Spritesheet spritesheet_items;
+//     // Spritesheet spritesheet;
+//     // Spritesheet spritesheet_items;
 
-//     Sprite[] sprites;
+//     // Sprite[] sprites;
 
-//     Sprite*[sprites_asteroids_count] asteroids;
-//     Sprite*[] spaceships;
-//     Sprite*[ItemKind_Count] items;
+//     // Sprite*[sprites_asteroids_count] asteroids;
+//     // Sprite*[] spaceships;
+//     // Sprite*[ItemKind_Count] items;
 // }
 
-// enum SpriteID {
-//     iron;
-//     gold;
-//     gun;
-//     small_projectile;
-//     small_turret;
-// }
 
 void loadassets() {
 
@@ -177,11 +152,6 @@ void loadassets() {
     wav_debris_break = load_wav("assets/debris-break-253779.wav");
     wav_pew          = load_wav("assets/pew.wav");
 
-    projectile = load_texture2D("assets/proj.bmp");
-    particle   = load_texture2D("assets/particle.bmp");
-
-    // set_filter(particle, TextureFilter.linear);
-    // set_wrap_mode(particle, TextureWrapMode.clamp_to_edge);
 
     Sprite load_sprite(char* file) {
         Texture2D* tp = malloc(sizeof Texture2D);
@@ -191,63 +161,43 @@ void loadassets() {
         return make_sprite(tp);
     }
 
-    sprite_projectile = make_sprite(*projectile);
-    sprite_particle   = make_sprite(*particle);
+    sprite_projectile = load_sprite("assets/proj.bmp");
+    sprite_particle   = load_sprite("assets/particle.bmp");
     sprite_star       = load_sprite("assets/star.bmp");
     sprite_shockwave  = load_sprite("assets/shockwave.bmp");
     sprite_cloud      = load_sprite("assets/cloud.bmp");
     sprite_ftl_test   = load_sprite("assets/ftl_test.bmp");
 
-    // set_filter(sprite_cloud.tex, TextureFilter.linear);
+    Texture2D* tex_spritesheet       = load_sprite("assets/spritesheet.bmp").tex;
+    Texture2D* tex_spritesheet_items = load_sprite("assets/Items.bmp").tex;
 
-    Spritesheet load_spritesheet(char* file_name) {
-        let image = load_bitmap(file_name);
-        Spritesheet sheet = {};
-        sheet.regions = get_all_regions(image);
-
-        // for 0 .. image.width * image.height {
-        //     if equals(image.pixels[it], Black) {
-        //         image.pixels[it] = {};
-        //     }
-        // }
-
-        linearize_color_space(image);
-
-        sheet.texture = create_texture2D(image);
-        set_filter(sheet.texture, TextureFilter.nearest);
-
-
-        free(image.pixels);
-        return sheet;
-    }
-
-    spritesheet = load_spritesheet("assets/spritesheet.bmp");
-    spritesheet_items = load_spritesheet("assets/Items.bmp");
+    spritesheet       = spritesheet_extract_sprites(tex_spritesheet);
+    spritesheet_items = spritesheet_extract_sprites(tex_spritesheet_items);
 
     for 0 .. ship_types.length {
-        ship_types[it].sprite = get_sprite(*spritesheet, ship_types[it].sprite_index);
+        ship_types[it].sprite = spritesheet[ship_types[it].sprite_index];
     }
 
     ship_types[9].sprite = sprite_ftl_test;
 
 
     for 0 .. sprites_asteroids_count {
-        sprites_asteroids[it] = get_sprite(*spritesheet, it);
+        sprites_asteroids[it] = spritesheet[it];
     }
 
     sprites_asteroids[3].is_semi_transparent = true;
 
     for 0 .. ItemKind_Count {
-        sprites_items[it] = get_sprite(*spritesheet_items, it);
+        sprites_items[it] = spritesheet_items[it];
     }
 
-    sprite_gun          = get_sprite(*spritesheet_items, 2);
-    sprite_projectile2  = get_sprite(*spritesheet_items, 3);
-    sprite_small_turret = get_sprite(*spritesheet_items, 4);
-    sprite_missile      = get_sprite(*spritesheet_items, 5);
+    sprite_gun          = spritesheet_items[ItemKind_Count+0];
+    sprite_projectile2  = spritesheet_items[ItemKind_Count+1];
+    sprite_small_turret = spritesheet_items[ItemKind_Count+2];
+    sprite_missile      = spritesheet_items[ItemKind_Count+3];
 
-    sprite_turret = get_sprite(*spritesheet, 10);
-    sprite_spacestation = get_sprite(*spritesheet, 16);
+    sprite_turret = spritesheet[10];
+    sprite_spacestation = spritesheet[16];
 
     sprite_projectile.is_semi_transparent = true;
     sprite_projectile2.is_semi_transparent = true;
@@ -384,7 +334,7 @@ void main() {
         audio_loop(make_vec(camera_world.pos, camera_world.scale), game_settings.master_volume);
 
         if app.window_width != fbo_hdr.width
-        if app.window_height != fbo_hdr.height {
+        or app.window_height != fbo_hdr.height {
             resize(*fbo_hdr, app.window_width, app.window_height);
         }
 
@@ -544,7 +494,6 @@ void draw_menu() {
                     menu_open = false;
 
                     player = spawn_ship(camera_world.pos + random_vec2(chunk_size*0.5), st, team_id_player);
-                    list_add(*player_fleet, *player);
                 }
             }
         } break;
@@ -857,23 +806,23 @@ void popup_blueprint_progress(SpaceshipType* st) {
 // struct Bar {
 //     Entity* en;
 //     float32 time;
-
 // }
 
-void draw_bar(UI_Rect rect, float32* time, float32 value, max_value, Color target_color) {
-    float32 px = 2.0 / app.window_height;
+void draw_bar(UI_Rect rect, float* time, float value, max_value, Color target_color) {
+    float px = 2.0 / app.window_height;
 
-    Color bar_bg  = rgba(0xA0_A0_A0_A0);
+    // Color bar_bg  = rgba(0xA0_A0_A0_A0);
+    Color bar_bg  = {50, 50, 50, 160};
     Color color_flash = lerp(@time, target_color, White);
-    float32 scale_y   = lerp(@time, 1, 1.5);
+    float scale_y   = lerp(@time, 1, 1.5);
 
-    float32 progress = value / max_value;
+    float progress = value / max_value;
     UI_Rect rect_progress = scale_pivot(pad(rect, 4*px), progress, scale_y,  -1, 0);
 
     draw_rect(rect, bar_bg);
     draw_rect(rect_progress, color_flash);
 
-    float32 h = rect.size.y;
+    float h = rect.size.y;
     UI_Rect rect_txt = child(rect_progress, 1,0,   h/2.0, h);
 
     uint32 display_value = value as uint32;
@@ -890,7 +839,7 @@ void draw_bar(UI_Rect rect, float32* time, float32 value, max_value, Color targe
     draw_text(max_value_pos, h, str_max_value, target_color);
 
     let dt = deltatime();
-    float32 rate = 8;
+    float rate = 8;
     @time = exp_decay(@time, 0, rate, dt);
 }
 
@@ -958,8 +907,8 @@ void draw_gui() {
         if this_frame.player_took_damage  hpbar_t  = 1;
         if this_frame.target_took_damage  tarbar_t = 1;
 
-        Color color_cargo  = rgba(0x10_60_E0_F0);
-        Color color_health = rgba(0xFF_60_40_F0);
+        Color color_cargo  = hsv(Hue_Blue, 0.8, 1, 0.9); // rgba(0x10_60_E0_FA);
+        Color color_health = hsv(Hue_Red,  0.8, 1, 0.9); // rgba(0xFF_60_40_FA);
 
         float32 width = 1;
 
