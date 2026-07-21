@@ -380,7 +380,7 @@ void main() {
         enable_alpha_blending();
         dispatch_sprites(*batch_static_ui, {scale=1} as Transform2D);
 
-        invoke_hdr2ldr(*fbo_hdr, 0);
+        invoke_hdr2ldr(*fbo_hdr, fbo_window());
 
 
         if key_pressed(GLFW_KEY_ESCAPE) break;
