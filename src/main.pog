@@ -278,7 +278,7 @@ void main() {
     loadassets();
 
     for 0 .. debris_count {
-        db_debris[it] = create_draw_buffers(sizeof vertex2D, vertex2D_attribs);
+        db_debris[it] = create_draw_buffers(vertex2D_attribs);
 
         vec2 clamp_to_square_edge(float32 x, y) {
             if abs(x) < abs(y) {
@@ -1002,9 +1002,9 @@ void draw_gui() {
 
 char* vec_to_str(vec2 v) return vec_to_str(temp_builder(), v);
 char* vec_to_str(StringBuilder* sb, vec2 v) {
-    to_string(sb, v.x);
+    sb_append(sb, v.x);
     sb_append(sb, ", ");
-    to_string(sb, v.y);
+    sb_append(sb, v.y);
     return sb.content;
 }
 
