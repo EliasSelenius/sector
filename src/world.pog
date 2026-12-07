@@ -686,7 +686,7 @@ void draw_line_segment(vec2 a, b, float32 thickness, depth, vec4 color_fac, colo
     tr.rot = sign_angle(b-a, vec2_unit_y);
 
     draw_texture(
-        draw2d_renderer.quad_db, tr, depth,
+        draw2d_quad(), tr, depth,
         *white_texture,
         true, vec2_zero, uv_scale,
         color_fac, color_add, color_out);
@@ -1180,7 +1180,7 @@ void update_entity(Entity* en) {
 
 void draw_entity(Entity* en) draw_entity(en, en.tr, en.color_factor, en.color_additive, en.color_outline);
 void draw_entity(Entity* en, Transform2D tr, vec4 color_fac, color_add, color_out) {
-    DrawBuffers db = en.entity_type == EntityType.debris ? db_debris[en.level] : draw2d_renderer.quad_db;
+    DrawBuffers db = en.entity_type == EntityType.debris ? db_debris[en.level] : draw2d_quad();
     let tex = en.sprite.tex;
 
     Draw2D_Instance_Data ins_data = {};
@@ -1215,7 +1215,7 @@ void draw_entity(Entity* en, Transform2D tr, vec4 color_fac, color_add, color_ou
         vec2 scale = {-sign(local.pos.x), 1};
         let ins = make_ins_data(sprite, gun_tr, en.depth - 0.00001, pivot, scale);
 
-        draw_texture(batch, draw2d_renderer.quad_db, sprite.tex.gl_handle, ins);
+        draw_texture(batch, draw2d_quad(), sprite.tex.gl_handle, ins);
     }
 }
 

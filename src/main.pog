@@ -409,7 +409,7 @@ void draw_sprite_ui(vec2 pos, scale, Sprite sp, vec4 color_fac, color_add, color
     ins.color_additive = color_add;
     ins.color_outline  = color_out;
 
-    draw_texture(*batch_static_ui, draw2d_renderer.quad_db, sp.tex.gl_handle, ins);
+    draw_texture(*batch_static_ui, draw2d_quad(), sp.tex.gl_handle, ins);
 }
 
 SpaceshipType* ship_selection_menu() {
@@ -1149,11 +1149,11 @@ void save_game() {
 
     save.settings = game_settings;
 
-    write_binary_file("save.bin", *save, sizeof Game_Save);
+    filewrite("save.bin", *save, sizeof Game_Save);
 }
 
 void load_game() {
-    let buffer = read_binary_file("save.bin");
+    let buffer = fileread_bytes("save.bin");
     Game_Save* save = buffer.data;
 
     if save == null return;
