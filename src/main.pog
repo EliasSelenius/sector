@@ -117,8 +117,6 @@ Sprite sprite_cloud;
 Sprite sprite_ftl_test;
 Sprite sprite_missile;
 
-Framebuffer fbo_hdr;
-
 Texture2D*[..] textures = list_create(sizeof Texture2D*);
 
 struct Game_Settings {
@@ -215,10 +213,10 @@ Menu_Tabs menu_tab = .Ships;
 vec2 target_cam_pos = {};
 float32 target_cam_zoom = 160;
 
-Transform2D camera_world = {{0,0}, 0, 10};
-Transform2D camera_map = {scale = 6000};
-Transform2D camera_ship_selection = {scale=200};
-Transform2D camera_tech_tree = {scale=100};
+Transform2D camera_world          = {scale={10,10}};
+Transform2D camera_map            = {scale={6000,6000}};
+Transform2D camera_ship_selection = {scale={200,200}};
+Transform2D camera_tech_tree      = {scale={100,100}};
 Transform2D camera_to_dispatch;
 
 RenderLayer world_ui_layer;
@@ -273,7 +271,6 @@ void main() {
 
     grax_init();
     app.on_event = on_event;
-    init_draw2d();
 
     loadassets();
 
@@ -309,16 +306,11 @@ void main() {
     }
 
 
-    TextureFormat[] color_attachments = { .rgb16f };
-    fbo_hdr = create_framebuffer(app.window_width, app.window_height, color_attachments, true);
-
     set_clear_color(Black);
     // rgba(0x0a0a0aff)
 
     init_chunks();
 
-    world_ui_layer = create_layer();
-    static_ui_layer = create_layer();
     immediate_layer = *static_ui_layer;
 
     {
@@ -331,14 +323,10 @@ void main() {
 
     audio_init(*wav_hallo);
     while grax_loop() {
-        audio_loop(make_vec(camera_world.pos, camera_world.scale), game_settings.master_volume);
+        audio_loop(make_vec(camera_world.pos, max_axis(camera_world.scale)), game_settings.master_volume);
 
-        if app.window_width != fbo_hdr.width
-        or app.window_height != fbo_hdr.height {
-            resize(*fbo_hdr, app.window_width, app.window_height);
-        }
-
-        bind(fbo_hdr);
+        static Framebuffer fbo_hdr = make_fbo("hdr", true, TextureFormat.rgb16f);
+        fbo_use(*fbo_hdr, app.window_width, app.window_height);
 
         static bool draw_list = false;
         if key_pressed(GLFW_KEY_F2) draw_list = !draw_list;
@@ -347,7 +335,7 @@ void main() {
         if key_pressed(Key.tab) {
             menu_open = !menu_open;
             camera_map = camera_world;
-            camera_map.scale *= 2;
+            camera_map.scale = camera_map.scale * 2;
         }
 
         if menu_open {
@@ -366,7 +354,7 @@ void main() {
         }
 
         if key_pressed('R') {
-            shader_reload(Shaders.default2d);
+            reload_all_shaders();
         }
 
         glDepthMask(true);
@@ -374,13 +362,13 @@ void main() {
         set_face_render_mode(Poly.Fill, Poly.Fill); // for sprites that have been flipped around with scale.x = -1
         dispatch_sprites(camera_to_dispatch);
         dispatch_layer(*world_ui_layer, camera_to_dispatch);
-        dispatch_layer(*static_ui_layer, {scale=1} as Transform2D);
+        dispatch_layer(*static_ui_layer, {scale=vec2_one} as Transform2D);
 
         use(Shaders.default2d);
         enable_alpha_blending();
-        dispatch_sprites(*batch_static_ui, {scale=1} as Transform2D);
+        dispatch_sprites(*batch_static_ui, {scale=vec2_one} as Transform2D);
 
-        invoke_hdr2ldr(*fbo_hdr, fbo_window());
+        invoke_hdr2ldr(null, fbo_hdr.textures[0]);
 
 
         if key_pressed(GLFW_KEY_ESCAPE) break;
@@ -431,7 +419,7 @@ SpaceshipType* ship_selection_menu() {
         float32 start = horz_pos;
 
         Transform2D tr = {};
-        tr.scale = 1;
+        tr.scale = vec2_one;
         tr.pos = {horz_pos + stride/2, height/2};
         horz_pos += stride + 30;
 
@@ -447,7 +435,7 @@ SpaceshipType* ship_selection_menu() {
 
             if point_inside_bb(mouse_world_pos, bb_min, bb_max) {
                 outline = {1,1,1,1};
-                tr.scale = 1.1;
+                tr.scale = vec2_one*1.1;
                 if mouse_down(Left_Mouse) {
                     result = st;
                 }
@@ -479,7 +467,7 @@ void draw_menu() {
     draw_tabs();
     if old_tab != menu_tab and menu_tab == .Map {
         camera_map = camera_world;
-        camera_map.scale *= 2;
+        camera_map.scale = camera_map.scale * 2;
     }
 
     switch (menu_tab) {
@@ -520,7 +508,7 @@ void draw_map() {
     mouse_drag_control(*camera_map);
     camera_to_dispatch = camera_map;
 
-    float32 pixel_size = 2.0 / app.window_height * camera_map.scale;
+    vec2 pixel_size = camera_map.scale * 2.0 / app.window_height;
     let l = *world_ui_layer;
 
     uint32 player_level = 0;
@@ -573,7 +561,7 @@ void draw_map() {
     }
 
     vec2 poi = camera_world.pos;
-    draw_text(l, poi, camera_map.scale * 0.05, "?", Green);
+    draw_text(l, poi, camera_map.scale.x * 0.05, "?", Green);
 
     for 0 .. entity_pool.count {
         let en = *entity_pool.data[it];
@@ -679,16 +667,15 @@ void draw_tri_grid() {
 
     let mouse_pos = get_mouse_world_coord(camera_to_dispatch);
 
-    float32 px = 2.0 / app.window_height;
-    px *= camera_tech_tree.scale;
+    vec2 px = camera_tech_tree.scale * 2.0 / app.window_height;
 
     for iy: 0 .. 100 for ix: 0 .. 100 {
         vec2 p = {ix, iy};
         p = tri_grid2(p);
-        draw_rect(l, p, make_vec2(px*2.0), White);
+        draw_rect(l, p, px*2.0, White);
     }
 
-    draw_rect(l, mouse_pos, make_vec2(px*2.0), Red);
+    draw_rect(l, mouse_pos, px*2.0, Red);
 
     vec2 tri = tri_grid2_inv(mouse_pos);
     vec2 tri_i = floor(tri);
@@ -697,7 +684,7 @@ void draw_tri_grid() {
     tri_i.x *= 2;
     if tri_f.x > tri_f.y  tri_i.x += 1;
 
-    draw_rect(l, tri_grid2(tri_i), make_vec2(px*2.0), Green);
+    draw_rect(l, tri_grid2(tri_i), px*2.0, Green);
 
     for 0 .. techtree.length {
         Techtree_Node* node = *techtree[it];
@@ -706,7 +693,7 @@ void draw_tri_grid() {
 
 void draw_ship_outfitter() {
     RenderLayer* l = *world_ui_layer;
-    camera_to_dispatch = {scale=50};
+    camera_to_dispatch = {scale = vec2_one * 50};
 
     Entity* en = player;
     if en == null return;
@@ -715,7 +702,7 @@ void draw_ship_outfitter() {
     vec4 color_add = vec4_zero;
     vec4 color_out = vec4_zero;
 
-    Transform2D tr = {scale = 1};
+    Transform2D tr = {scale=vec2_one};
     draw_entity(en, tr, color_fac, color_add, color_out);
 
     let mouse_pos = get_mouse_world_coord(camera_to_dispatch);
@@ -1027,7 +1014,7 @@ void draw_entity_properties_menu(Entity* en) {
     pos = draw_text(pos, text_height, concat("tr              : ", "", "\n"), White);
     pos = draw_text(pos, text_height, concat("  .pos          : ", vec_to_str(en.tr.pos), "\n"), White);
     pos = draw_text(pos, text_height, concat("  .rot          : ", to_string(en.tr.rot), "\n"), White);
-    pos = draw_text(pos, text_height, concat("  .scale        : ", to_string(en.tr.scale), "\n"), White);
+    pos = draw_text(pos, text_height, concat("  .scale        : ", vec_to_str(en.tr.scale), "\n"), White);
     pos = draw_text(pos, text_height, concat("depth           : ", to_string(en.depth), "\n"), White);
     pos = draw_text(pos, text_height, concat("sprite          : ", "", "\n"), White);
     pos = draw_text(pos, text_height, concat("color_factor    : ", "", "\n"), White);

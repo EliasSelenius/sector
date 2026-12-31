@@ -144,7 +144,7 @@ void update_particles() {
         vec4 color = lerp(t, p.color_start, p.color_end);
         float32 size = lerp(t, p.size_start, p.size_end);
 
-        Transform2D tr = { pos = p.pos, rot = p.rot, scale = size };
+        Transform2D tr = { pos = p.pos, rot = p.rot, scale = vec2_one*size };
         draw_sprite(tr, -0.001, p.sprite, color, vec4_zero, vec4_zero);
 
         p.elapsed_lifetime += dt;

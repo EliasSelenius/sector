@@ -356,7 +356,7 @@ void add_gun(Entity* en, vec2 offset, Gun_Stat* stat) {
 
     Gun gun = {};
     gun.stat = stat;
-    gun.local_tr = {scale=1};
+    gun.local_tr = {scale=vec2_one};
     gun.local_tr.pos = offset;
 
     list_add(*en.guns, *gun);
@@ -398,7 +398,7 @@ Entity* spawn_entity(vec2 pos, Sprite sprite) {
     let en = entity_new(*entity_pool);
     @en = {};
     en.tr.pos = pos;
-    en.tr.scale = 1;
+    en.tr.scale = vec2_one;
     en.sprite = sprite;
     en.color_factor = vec4_one;
 
@@ -513,7 +513,7 @@ Entity* spawn_missile(Entity* launcher) {
 Entity* spawn_shockwave(vec2 pos) {
     let en = spawn_entity(pos, sprite_shockwave);
     en.entity_type = .shockwave;
-    en.tr.scale = 0;
+    en.tr.scale = {};
     en.cooldown = 1;
     en.depth = 0.005;
 
@@ -541,8 +541,8 @@ Entity* spawn_blueprint(vec2 pos, SpaceshipType* st) {
     en.depth = -0.001;
     en.color_factor = color_blueprint;
 
-    float32 radius = 6;
-    en.tr.scale = (1 / en.collider_radius) * radius;
+    float radius = 6;
+    en.tr.scale = vec2_one * (1 / en.collider_radius) * radius;
     en.collider_radius = radius;
     return en;
 }
@@ -681,7 +681,7 @@ void draw_line_segment(vec2 a, b, float32 thickness, depth, vec4 color_fac, colo
 
     float32 len = dist(a, b);
     vec2 uv_scale  = {thickness / len, 1};
-    Transform2D tr = {scale=len};
+    Transform2D tr = {scale=vec2_one*len};
     tr.pos = (a+b)/2.0;
     tr.rot = sign_angle(b-a, vec2_unit_y);
 
@@ -899,7 +899,7 @@ void tracktor_beam(Entity* en) {
             float t = (sinf(Tau*(1.5*time - 0.01*dist)) + 1) * 0.5;
 
             Transform2D tr = {};
-            tr.scale = lerp(d, 0.06, lerp(t, 0.1, 0.15));
+            tr.scale = vec2_one * lerp(d, 0.06, lerp(t, 0.1, 0.15));
             // tr.scale = 0.1; // lerp(t, 0.1, 0.15);
             tr.pos = lerp(d, start_pos, end_pos);
             float depth = lerp(d, en.depth, item.depth);
@@ -964,7 +964,7 @@ void update_entity(Entity* en) {
         let sprite = sprite_shockwave;
         Transform2D tr = {};
         tr.pos = en.tr.pos;
-        tr.scale = (1 / get_collider_radius(sprite)) * en.collider_radius * 2;
+        tr.scale = vec2_one * (1 / get_collider_radius(sprite)) * en.collider_radius * 2;
         // draw_sprite(tr, en.depth, sprite, color, vec4_zero, vec4_zero);
     }
 
@@ -1010,7 +1010,7 @@ void update_entity(Entity* en) {
             if en.cooldown <= 0 {
                 Transform2D tr = en.tr;
                 float32 t = fract(app.total_run_time as float32 + (entity_index(en) as float32) / 10.0);
-                tr.scale = lerp(t, 0, 0.2);
+                tr.scale = vec2_one * lerp(t, 0, 0.2);
                 draw_sprite(tr, en.depth, sprite_shockwave, make_vec(1,1,1, 1 - t), vec4_zero, vec4_zero);
 
                 let picker = attempt_pickup_item(en);
@@ -1063,7 +1063,7 @@ void update_entity(Entity* en) {
         } break;
 
         case .shockwave: {
-            en.tr.scale += 2 * dt;
+            en.tr.scale = en.tr.scale + vec2_one * 2 * dt;
             en.color_factor.w = clamp(en.cooldown, 0, 1);
             if en.cooldown <= 0 en.hp = 0;
 
@@ -1085,7 +1085,7 @@ void update_entity(Entity* en) {
 
             Transform2D tr = en.tr;
             tr.rot = 0;
-            tr.scale = (1 / get_collider_radius(sprite_shockwave)) * en.collider_radius * 2;
+            tr.scale = vec2_one * (1 / get_collider_radius(sprite_shockwave)) * en.collider_radius * 2;
             draw_sprite(tr, en.depth, sprite_shockwave, en.color_factor, en.color_additive, vec4_zero);
 
 
@@ -1099,8 +1099,8 @@ void update_entity(Entity* en) {
                 Particle p = {};
                 p.pos = en.tr.pos;
                 p.sprite = sprite_shockwave;
-                p.size_start = tr.scale;
-                p.size_end = tr.scale * 6;
+                p.size_start = tr.scale.x;
+                p.size_end = tr.scale.x * 6;
                 p.lifetime = 0.5;
                 p.color_start = color_blueprint;
                 p.color_end = p.color_start;
@@ -1289,8 +1289,8 @@ bool default_col_response(Entity* en, Bullet* bullet) {
     return false;
 }
 
-float32 circle_dist(Entity* e0, e1) return circle_dist(e0.tr.pos, e0.collider_radius * e0.tr.scale, e1.tr.pos, e1.collider_radius * e1.tr.scale);
-float32 circle_dist(Entity* e0, vec2 p1, float32 r1) return circle_dist(e0.tr.pos, e0.collider_radius * e0.tr.scale, p1, r1);
+float circle_dist(Entity* e0, e1)                return circle_dist(e0.tr.pos, e0.collider_radius * max_axis(e0.tr.scale), e1.tr.pos, e1.collider_radius * max_axis(e1.tr.scale));
+float circle_dist(Entity* e0, vec2 p1, float r1) return circle_dist(e0.tr.pos, e0.collider_radius * max_axis(e0.tr.scale), p1, r1);
 
 float32 entity_intersects(Entity* e0, e1) return circle_dist(e0, e1) < 0;
 
@@ -1332,7 +1332,7 @@ Entity*[] all_entities_in_radius(vec2 pos, Entity* self, float32 radius, int64 m
         let en = *entity_pool.data[it];
         if en == self or is_dead(en) continue;
         // if sqdist(pos, en.tr.pos) < radius*radius   list_add(*list, *en);
-        if circle_dist(pos, radius, en.tr.pos, en.collider_radius*en.tr.scale) < 0 {
+        if circle_dist(pos, radius, en.tr.pos, en.collider_radius*max_axis(en.tr.scale)) < 0 {
             list_add(*list, *en);
             if list_length(list) == max_count break;
         }
@@ -1385,7 +1385,7 @@ void update_world() {
         }
 
         camera_world.pos = exp_decay(camera_world.pos, target_cam_pos, 4, dt);
-        camera_world.scale = exp_decay(camera_world.scale, target_cam_scale, 5, dt);
+        camera_world.scale = exp_decay(camera_world.scale, make_vec2(target_cam_scale), 5, dt);
     }
 
     vec2 mouse_world_pos = get_mouse_world_coord(camera_world);
@@ -1544,7 +1544,7 @@ void draw_background(vec2 cam_pos) {
         Transform2D tr = {};
         tr.pos = make_vec(cell) + make_vec(random(seed++), random(seed++)) * spacing / 2.0;
         tr.rot = app.total_run_time * random(seed++) * 0.05;
-        tr.scale = 4.0;
+        tr.scale = vec2_one * 4.0;
 
 
         vec3 color = colors[get_level(tr.pos + vec2_one*gnoise(tr.pos/100)*10000) % colors.length];
@@ -1563,7 +1563,7 @@ void draw_background(vec2 cam_pos) {
         Transform2D tr = {};
         tr.pos = make_vec(cell) + make_vec(random(seed++), random(seed++)) * spacing / 2.0;
         tr.rot = random(seed++) * Pi;
-        tr.scale = 1.0;
+        tr.scale = vec2_one;
 
         let sprite = sprites_asteroids[(random01(seed++) * sprites_asteroids_count) as uint32];
         vec4 color_factor = {0.6,0.6,0.6,  1.0};
